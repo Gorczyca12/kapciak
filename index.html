@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#12312f">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="AudioZadania">
+  <title>Audio Zadania</title>
+  <link rel="manifest" href="./manifest.webmanifest">
+  <link rel="apple-touch-icon" href="./icons/apple-touch-icon.png">
+  <link rel="icon" type="image/png" href="./icons/icon-192.png">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand-eyebrow">Audio Zadania · Web &amp; iPhone</div>
+      <h1>Zdjęcie. Tekst. Głos.</h1>
+      <p>Dodaj materiał i słuchaj w swoim tempie.</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="installBanner" class="install-banner hidden" role="note">
+      <div>
+        <strong>Dodaj na ekran iPhona:</strong> w Safari dotknij <strong>Udostępnij</strong> (ikona ze strzałką w górę) i wybierz <strong>„Dodaj do ekranu początkowego”</strong>, aby uruchamiać jak zwykłą aplikację.
+      </div>
+      <button id="dismissInstallBtn" type="button" aria-label="Zamknij wskazówkę">×</button>
+    </div>
+
+    <section id="statusCard" class="status-card" aria-live="polite">
+      <div id="statusText">Dodaj zdjęcia lub wklej tekst, aby rozpocząć.</div>
+      <div id="progressTrack" class="progress-track hidden">
+        <div id="progressFill" class="progress-fill"></div>
+      </div>
+    </section>
+
+    <section class="stack">
+      <button id="btnPhotoAi" class="btn" type="button">Dodaj zdjęcia · odpowiedzi AI</button>
+      <button id="btnPhotoRead" class="btn" type="button">Dodaj zdjęcia · przeczytaj tekst</button>
+      <input id="photoInput" type="file" accept="image/*" multiple class="hidden">
+      <p class="hint">
+        W trybie serwera AudioZadania rozpoznany tekst ze zdjęć trafia do skonfigurowanego serwera AI, a zdjęcia pozostają na telefonie. Przy bezpośrednim kluczu OpenAI możesz też włączyć rozpoznawanie obrazu (Vision).
+      </p>
+    </section>
+
+    <h2 class="section-title">Twój tekst</h2>
+    <section class="stack">
+      <textarea id="ownText" maxlength="40000" placeholder="Wklej tekst do przeczytania…"></textarea>
+      <button id="btnPrepareText" class="btn" type="button">Przygotuj mój tekst · bez AI</button>
+    </section>
+
+    <h2 class="section-title">Odtwarzanie</h2>
+    <section class="stack">
+      <div class="player-grid">
+        <button id="btnPrev" class="btn player-btn" type="button" aria-label="Poprzednie zadanie">←</button>
+        <button id="btnToggle" class="btn player-btn" type="button" aria-label="Odtwórz lub wstrzymaj">▶ / Ⅱ</button>
+        <button id="btnNext" class="btn player-btn" type="button" aria-label="Następne zadanie">→</button>
+      </div>
+      <button id="btnStop" class="btn btn-secondary" type="button">Zatrzymaj / anuluj</button>
+    </section>
+
+    <section class="card">
+      <div class="slider-row">
+        <div class="slider-label">
+          <span>Głośność odtwarzania</span>
+          <span id="volumeVal">100%</span>
+        </div>
+        <input id="volumeSlider" type="range" min="0" max="100" value="100">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-label">
+          <span>Tempo</span>
+          <span id="speedVal">1.00×</span>
+        </div>
+        <input id="speedSlider" type="range" min="50" max="200" step="5" value="100">
+      </div>
+
+      <div class="slider-row">
+        <div class="slider-label">
+          <span>Wzmocnienie sygnału</span>
+          <span id="gainVal">100%</span>
+        </div>
+        <input id="gainSlider" type="range" min="100" max="650" step="25" value="100">
+      </div>
+      <p class="hint">
+        100% = bez wzmocnienia. Wzmocnienie cyfrowe do 650% i sterowanie z zablokowanego ekranu iPhona działają w trybie audio WAV/MP3 (z serwera lub OpenAI TTS). W głosie systemowym iOS głośność reguluj przyciskami telefonu.
+      </p>
+
+      <div class="field-group">
+        <label for="ttsEngineSelect">Silnik głosu</label>
+        <select id="ttsEngineSelect">
+          <option value="browser">Głos telefonu / przeglądarki (działa offline)</option>
+          <option value="server">Audio z serwera / OpenAI TTS (zablokowany ekran + wzmocnienie)</option>
+        </select>
+      </div>
+
+      <div id="browserVoiceGroup" class="field-group">
+        <label for="voiceSelect">Polski głos w przeglądarce</label>
+        <select id="voiceSelect"></select>
+      </div>
+
+      <label class="toggle-row">
+        <span>Utrzymuj ekran aktywny podczas odtwarzania</span>
+        <input id="wakeLockToggle" type="checkbox" checked>
+      </label>
+    </section>
+
+    <h2 class="section-title">Połączenie i ustawienia</h2>
+    <section class="stack">
+      <div class="row-2">
+        <button id="btnAiSettings" class="btn btn-secondary" type="button">Ustawienia połączenia AI</button>
+        <button id="btnImportFile" class="btn btn-secondary" type="button">Importuj z phone-connection.json</button>
+      </div>
+      <input id="configFileInput" type="file" accept=".json,application/json" class="hidden">
+      <p id="connectionSummary" class="hint"></p>
+    </section>
+
+    <h2 class="section-title">Gotowy materiał</h2>
+    <section id="taskList" class="task-list">
+      <div class="empty-preview">Gotowe treści pojawią się tutaj.</div>
+    </section>
+
+    <button id="btnClear" class="btn btn-danger" type="button">Usuń zapisane treści i nagrania</button>
+  </main>
+
+  <dialog id="settingsDialog" class="modal">
+    <div class="modal-header">
+      <h2>Połączenie AI</h2>
+      <button id="closeSettingsBtn" class="modal-close" type="button" aria-label="Zamknij">×</button>
+    </div>
+    <form id="settingsForm" class="modal-body">
+      <div class="field-group">
+        <label for="aiModeSelect">Tryb AI</label>
+        <select id="aiModeSelect">
+          <option value="server">Serwer AudioZadania (Laptop / Ollama / OpenAI)</option>
+          <option value="openai">Bezpośrednio OpenAI API (bez komputera)</option>
+        </select>
+      </div>
+
+      <div id="serverFields" class="stack">
+        <div class="field-group">
+          <label for="serverUrlInput">Adres serwera HTTPS</label>
+          <input id="serverUrlInput" type="url" placeholder="https://twoj-tunel.trycloudflare.com">
+        </div>
+        <div class="field-group">
+          <label for="serverTokenInput">Token dostępu serwera</label>
+          <input id="serverTokenInput" type="password" placeholder="Co najmniej 32 znaki">
+        </div>
+        <p class="hint">
+          Token serwera to ten z pliku phone-connection.json lub wyświetlony w oknie URUCHOM-AI / OTWORZ-NA-IPHONE.cmd.
+        </p>
+      </div>
+
+      <div id="openaiFields" class="stack hidden">
+        <div class="field-group">
+          <label for="openaiKeyInput">Klucz OpenAI API (zapisywany tylko w tym telefonie)</label>
+          <input id="openaiKeyInput" type="password" placeholder="sk-...">
+        </div>
+        <div class="field-group">
+          <label for="openaiModelSelect">Model OpenAI</label>
+          <select id="openaiModelSelect">
+            <option value="gpt-4.1-mini">gpt-4.1-mini (szybki i tani)</option>
+            <option value="gpt-4.1">gpt-4.1 (dokładniejszy)</option>
+            <option value="gpt-4o-mini">gpt-4o-mini</option>
+          </select>
+        </div>
+        <label class="toggle-row">
+          <span>Analizuj zdjęcia bezpośrednio przez OpenAI Vision (lepsze dla wzorów i pisma ręcznego)</span>
+          <input id="openaiVisionToggle" type="checkbox">
+        </label>
+      </div>
+
+      <div id="settingsTestStatus" class="hint"></div>
+
+      <div class="row-2">
+        <button id="btnTestConnection" class="btn btn-secondary" type="button">Sprawdź połączenie</button>
+        <button class="btn" type="submit">Zapisz</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>
