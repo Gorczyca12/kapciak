@@ -1,8 +1,9 @@
 import {
-  requestOpenAIAnswers,
+  requestGoogleAIAnswers,
   requestServerAnswers,
-  testOpenAIConnection,
+  testGoogleAIConnection,
   testServerConnection,
+  validateGoogleApiKey,
   validateHttpsUrl
 } from './ai.js';
 import { fileToResizedDataUrl, recognizePhotos } from './ocr.js';
@@ -12,12 +13,12 @@ const SETTINGS_KEY = 'audiozadania_settings_v1';
 const SESSION_KEY = 'audiozadania_session_v1';
 
 const defaultSettings = {
-  aiMode: 'server',
+  aiMode: 'google',
   serverUrl: '',
   serverToken: '',
-  openaiKey: '',
-  openaiModel: 'gpt-4.1-mini',
-  openaiVision: false,
+  googleKey: '',
+  googleModel: 'gemini-2.5-flash',
+  googleVision: true,
   speed: 1.0,
   volume: 1.0,
   gainPercent: 100,
@@ -65,10 +66,10 @@ const els = {
   serverFields: document.getElementById('serverFields'),
   serverUrlInput: document.getElementById('serverUrlInput'),
   serverTokenInput: document.getElementById('serverTokenInput'),
-  openaiFields: document.getElementById('openaiFields'),
-  openaiKeyInput: document.getElementById('openaiKeyInput'),
-  openaiModelSelect: document.getElementById('openaiModelSelect'),
-  openaiVisionToggle: document.getElementById('openaiVisionToggle'),
+  googleFields: document.getElementById('googleFields'),
+  googleKeyInput: document.getElementById('googleKeyInput'),
+  googleModelSelect: document.getElementById('googleModelSelect'),
+  googleVisionToggle: document.getElementById('googleVisionToggle'),
   settingsTestStatus: document.getElementById('settingsTestStatus'),
   btnTestConnection: document.getElementById('btnTestConnection'),
   toast: document.getElementById('toast')
@@ -95,7 +96,11 @@ const player = new AudioZadaniaPlayer({
 function loadSettings() {
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) || '{}');
-    return { ...defaultSettings, ...saved };
+    const merged = { ...defaultSettings, ...saved };
+    if (merged.aiMode !== 'server' && merged.aiMode !== 'google') {
+      merged.aiMode = 'google';
+    }
+    return merged;
   } catch {
     return { ...defaultSettings };
   }
@@ -130,10 +135,8 @@ function syncPlayerOptions() {
     voiceURI: settings.voiceURI,
     keepAwake: settings.keepAwake,
     ttsConfig: {
-      mode: settings.aiMode,
       url: settings.serverUrl,
-      token: settings.serverToken,
-      apiKey: settings.openaiKey
+      token: settings.serverToken
     }
   });
 }
@@ -206,10 +209,10 @@ function renderTaskList(activeIndex = player.index, isPlaying = player.playing) 
 }
 
 function renderConnectionSummary() {
-  if (settings.aiMode === 'openai') {
-    els.connectionSummary.textContent = settings.openaiKey
-      ? `Tryb: bezpośrednio OpenAI API (${settings.openaiModel}).`
-      : 'Tryb: OpenAI API — brak zapisanego klucza.';
+  if (settings.aiMode === 'google') {
+    els.connectionSummary.textContent = settings.googleKey
+      ? `Tryb: bezpośrednio Google AI (${settings.googleModel}).`
+      : 'Tryb: Google AI (Gemini) — brak zapisanego klucza AIza...';
   } else {
     els.connectionSummary.textContent = settings.serverUrl && settings.serverToken
       ? `Tryb: serwer AudioZadania (${settings.serverUrl}).`
@@ -267,23 +270,23 @@ function openSettingsDialog() {
   els.aiModeSelect.value = settings.aiMode;
   els.serverUrlInput.value = settings.serverUrl;
   els.serverTokenInput.value = settings.serverToken;
-  els.openaiKeyInput.value = settings.openaiKey;
-  els.openaiModelSelect.value = settings.openaiModel;
-  els.openaiVisionToggle.checked = settings.openaiVision;
+  els.googleKeyInput.value = settings.googleKey;
+  els.googleModelSelect.value = settings.googleModel;
+  els.googleVisionToggle.checked = settings.googleVision;
   els.settingsTestStatus.textContent = '';
   syncModalModeFields();
   els.settingsDialog.showModal();
 }
 
 function syncModalModeFields() {
-  const isOpenAi = els.aiModeSelect.value === 'openai';
-  els.serverFields.classList.toggle('hidden', isOpenAi);
-  els.openaiFields.classList.toggle('hidden', !isOpenAi);
+  const isGoogle = els.aiModeSelect.value === 'google';
+  els.serverFields.classList.toggle('hidden', isGoogle);
+  els.googleFields.classList.toggle('hidden', !isGoogle);
 }
 
 function canUseAi() {
-  if (settings.aiMode === 'openai') {
-    return Boolean(settings.openaiKey && settings.openaiKey.startsWith('sk-'));
+  if (settings.aiMode === 'google') {
+    return Boolean(settings.googleKey && settings.googleKey.startsWith('AIza'));
   }
   return Boolean(settings.serverUrl && settings.serverToken);
 }
@@ -304,6 +307,7 @@ function handlePairingFromUrl() {
         showToast('Połączono z serwerem AudioZadania!');
       }
     } else if (window.location.protocol === 'https:' && !settings.serverUrl && window.location.hostname.endsWith('.trycloudflare.com')) {
+      settings.aiMode = 'server';
       settings.serverUrl = window.location.origin;
       saveSettings();
     }
@@ -359,18 +363,18 @@ async function handleSelectedPhotos(filesList) {
 
   try {
     let items;
-    if (photoAiRequested && settings.aiMode === 'openai' && settings.openaiVision) {
-      setStatus('Przygotowywanie zdjęć dla OpenAI Vision…', false, 0.15);
+    if (photoAiRequested && settings.aiMode === 'google' && settings.googleVision) {
+      setStatus('Przygotowywanie zdjęć dla Gemini Vision…', false, 0.15);
       const images = [];
       for (let i = 0; i < files.length; i++) {
         if (busyAbort.signal.aborted) throw new Error('Anulowano.');
         setStatus(`Skalowanie zdjęcia ${i + 1} z ${files.length}…`, false, (i + 1) / (files.length + 1));
         images.push(await fileToResizedDataUrl(files[i]));
       }
-      setStatus('Przygotowywanie odpowiedzi AI (Vision)…', false, 0.75);
-      const tasks = await requestOpenAIAnswers({
-        apiKey: settings.openaiKey,
-        model: settings.openaiModel,
+      setStatus('Przygotowywanie odpowiedzi Google AI (Vision)…', false, 0.75);
+      const tasks = await requestGoogleAIAnswers({
+        apiKey: settings.googleKey,
+        model: settings.googleModel,
         imagesBase64: images,
         signal: busyAbort.signal
       });
@@ -389,10 +393,10 @@ async function handleSelectedPhotos(filesList) {
           .map((item, idx) => `\n--- Zdjęcie ${idx + 1} ---\n${item.text}\n`)
           .join('');
         const tasks =
-          settings.aiMode === 'openai'
-            ? await requestOpenAIAnswers({
-                apiKey: settings.openaiKey,
-                model: settings.openaiModel,
+          settings.aiMode === 'google'
+            ? await requestGoogleAIAnswers({
+                apiKey: settings.googleKey,
+                model: settings.googleModel,
                 text: combined,
                 signal: busyAbort.signal
               })
@@ -434,7 +438,7 @@ function wireEvents() {
   els.btnPhotoAi.addEventListener('click', () => {
     if (busyAbort) return showToast('Trwa przygotowanie. Poczekaj lub je anuluj.');
     if (!canUseAi()) {
-      showToast('Najpierw skonfiguruj połączenie AI.');
+      showToast('Najpierw wpisz klucz Google AI lub skonfiguruj serwer.');
       openSettingsDialog();
       return;
     }
@@ -506,9 +510,9 @@ function wireEvents() {
   els.btnTestConnection.addEventListener('click', async () => {
     els.settingsTestStatus.textContent = 'Sprawdzanie połączenia…';
     try {
-      if (els.aiModeSelect.value === 'openai') {
-        await testOpenAIConnection({ apiKey: els.openaiKeyInput.value });
-        els.settingsTestStatus.textContent = 'Klucz OpenAI API działa poprawnie.';
+      if (els.aiModeSelect.value === 'google') {
+        await testGoogleAIConnection({ apiKey: els.googleKeyInput.value });
+        els.settingsTestStatus.textContent = 'Klucz Google AI API działa poprawnie.';
       } else {
         await testServerConnection({
           url: els.serverUrlInput.value,
@@ -524,16 +528,12 @@ function wireEvents() {
   els.settingsForm.addEventListener('submit', (e) => {
     e.preventDefault();
     try {
-      if (els.aiModeSelect.value === 'openai') {
-        const key = els.openaiKeyInput.value.trim();
-        if (!key.startsWith('sk-') || key.length < 20) {
-          els.settingsTestStatus.textContent = 'Podaj poprawny klucz OpenAI zaczynający się od sk-.';
-          return;
-        }
-        settings.aiMode = 'openai';
-        settings.openaiKey = key;
-        settings.openaiModel = els.openaiModelSelect.value;
-        settings.openaiVision = els.openaiVisionToggle.checked;
+      if (els.aiModeSelect.value === 'google') {
+        const key = validateGoogleApiKey(els.googleKeyInput.value);
+        settings.aiMode = 'google';
+        settings.googleKey = key;
+        settings.googleModel = els.googleModelSelect.value;
+        settings.googleVision = els.googleVisionToggle.checked;
       } else {
         const cleanUrl = validateHttpsUrl(els.serverUrlInput.value);
         const token = els.serverTokenInput.value.trim();

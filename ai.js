@@ -8,20 +8,18 @@ Nie zgaduj brakujących danych ani nie naprawiaj niejednoznacznych wzorów OCR.
 Jeżeli nie można wiarygodnie odpowiedzieć, wpisz jako odpowiedź informację o brakujących danych.
 Jeśli materiał nie zawiera żadnych zadań ani pytań, zwróć pustą listę tasks.`;
 
-export const TASKS_SCHEMA = {
-  type: 'object',
-  additionalProperties: false,
+export const GEMINI_TASKS_SCHEMA = {
+  type: 'OBJECT',
   required: ['tasks'],
   properties: {
     tasks: {
-      type: 'array',
+      type: 'ARRAY',
       items: {
-        type: 'object',
-        additionalProperties: false,
+        type: 'OBJECT',
         required: ['number', 'answer'],
         properties: {
-          number: { type: 'string' },
-          answer: { type: 'string' }
+          number: { type: 'STRING' },
+          answer: { type: 'STRING' }
         }
       }
     }
@@ -64,6 +62,14 @@ export function validateHttpsUrl(rawUrl) {
   return cleaned;
 }
 
+export function validateGoogleApiKey(rawKey) {
+  const key = String(rawKey || '').trim();
+  if (!key.startsWith('AIza') || key.length < 25 || /\s/.test(key)) {
+    throw new Error('Wklej poprawny klucz Google AI Studio zaczynający się od AIza...');
+  }
+  return key;
+}
+
 export async function testServerConnection({ url, token, signal }) {
   const base = validateHttpsUrl(url);
   if (!token || token.trim().length < 32) {
@@ -100,81 +106,83 @@ export async function requestServerAnswers({ url, token, text, signal }) {
   return normalizeTasks(payload);
 }
 
-export async function testOpenAIConnection({ apiKey, signal }) {
-  const key = String(apiKey || '').trim();
-  if (!key.startsWith('sk-') || key.length < 20) {
-    throw new Error('Wklej poprawny klucz OpenAI zaczynający się od sk-.');
-  }
-  const res = await fetch('https://api.openai.com/v1/models', {
+export async function testGoogleAIConnection({ apiKey, signal }) {
+  const key = validateGoogleApiKey(apiKey);
+  const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', {
     method: 'GET',
     signal,
-    headers: { Authorization: `Bearer ${key}` }
+    headers: { 'x-goog-api-key': key }
   });
   if (!res.ok) {
-    if (res.status === 401) throw new Error('Niepoprawny klucz OpenAI API.');
-    throw new Error(`OpenAI API zwróciło błąd ${res.status}.`);
+    if (res.status === 400 || res.status === 401 || res.status === 403) {
+      throw new Error('Niepoprawny klucz Google AI API lub brak uprawnień.');
+    }
+    throw new Error(`Google AI API zwróciło błąd ${res.status}.`);
   }
   return true;
 }
 
-export async function requestOpenAIAnswers({ apiKey, model = 'gpt-4.1-mini', text, imagesBase64, signal }) {
-  const key = String(apiKey || '').trim();
-  if (!key.startsWith('sk-')) {
-    throw new Error('Skonfiguruj poprawny klucz OpenAI API w ustawieniach.');
-  }
-  const input = Array.isArray(imagesBase64) && imagesBase64.length > 0
-    ? [
-        {
-          role: 'user',
-          content: [
-            { type: 'input_text', text: 'Rozpoznaj zadania ze zdjęć i przygotuj krótkie odpowiedzi po polsku do czytania na głos.' },
-            ...imagesBase64.map((imageUrl) => ({ type: 'input_image', image_url: imageUrl }))
-          ]
-        }
-      ]
-    : text;
+function dataUrlToInlinePart(dataUrl) {
+  const comma = dataUrl.indexOf(',');
+  if (comma === -1) throw new Error('Niepoprawny format obrazu.');
+  const meta = dataUrl.slice(0, comma);
+  const mimeMatch = /^data:([^;]+);base64$/i.exec(meta);
+  return {
+    inlineData: {
+      mimeType: mimeMatch ? mimeMatch[1] : 'image/jpeg',
+      data: dataUrl.slice(comma + 1)
+    }
+  };
+}
 
-  const res = await fetch('https://api.openai.com/v1/responses', {
+export async function requestGoogleAIAnswers({ apiKey, model = 'gemini-2.5-flash', text, imagesBase64, signal }) {
+  const key = validateGoogleApiKey(apiKey);
+  const parts = Array.isArray(imagesBase64) && imagesBase64.length > 0
+    ? [
+        { text: 'Rozpoznaj zadania ze zdjęć i przygotuj krótkie odpowiedzi po polsku do czytania na głos.' },
+        ...imagesBase64.map(dataUrlToInlinePart)
+      ]
+    : [{ text: String(text || '') }];
+
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
+  const res = await fetch(endpoint, {
     method: 'POST',
     signal,
     headers: {
-      'Authorization': `Bearer ${key}`,
+      'x-goog-api-key': key,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      model,
-      store: false,
-      instructions: AI_INSTRUCTIONS,
-      input,
-      max_output_tokens: 12000,
-      text: {
-        format: {
-          type: 'json_schema',
-          name: 'answers',
-          strict: true,
-          schema: TASKS_SCHEMA
-        }
+      systemInstruction: { parts: [{ text: AI_INSTRUCTIONS }] },
+      contents: [{ role: 'user', parts }],
+      generationConfig: {
+        temperature: 0.2,
+        maxOutputTokens: 8192,
+        responseMimeType: 'application/json',
+        responseSchema: GEMINI_TASKS_SCHEMA
       }
     })
   });
 
   if (!res.ok) {
     const errPayload = await res.json().catch(() => null);
-    const msg = errPayload?.error?.message || `OpenAI API zwróciło błąd ${res.status}.`;
+    const msg = errPayload?.error?.message || `Google AI API zwróciło błąd ${res.status}.`;
     throw new Error(msg);
   }
 
   const data = await res.json();
-  if (data.status !== 'completed') {
+  if (data.promptFeedback?.blockReason) {
+    throw new Error('Google AI nie przygotowało odpowiedzi na ten materiał.');
+  }
+  const candidate = data.candidates?.[0];
+  if (!candidate) {
+    throw new Error('Google AI nie zwróciło odpowiedzi.');
+  }
+  if (candidate.finishReason && candidate.finishReason !== 'STOP') {
     throw new Error('AI nie ukończyło odpowiedzi. Spróbuj z mniejszą liczbą zdjęć.');
   }
-  const content = (data.output ?? []).flatMap((item) => (item.type === 'message' ? item.content ?? [] : []));
-  if (content.some((item) => item.type === 'refusal')) {
-    throw new Error('AI nie przygotowało odpowiedzi na ten materiał.');
-  }
-  const raw = content
-    .filter((item) => item.type === 'output_text')
-    .map((item) => item.text)
+  const raw = (candidate.content?.parts ?? [])
+    .map((p) => p.text || '')
     .join('');
 
   let parsed;

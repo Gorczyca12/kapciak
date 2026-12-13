@@ -326,42 +326,23 @@ export class AudioZadaniaPlayer {
   }
 
   async _fetchTtsAudioUrl(spokenText) {
-    const cacheKey = `${this.ttsConfig.mode}|${spokenText}`;
+    const cacheKey = `${this.ttsConfig.url}|${spokenText}`;
     if (this._audioCache.has(cacheKey)) {
       return this._audioCache.get(cacheKey);
     }
 
-    let res;
-    if (this.ttsConfig.mode === 'openai') {
-      if (!this.ttsConfig.apiKey) {
-        throw new Error('Brak klucza OpenAI API. Przełączono na głos telefonu.');
-      }
-      res = await fetch('https://api.openai.com/v1/audio/speech', {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${this.ttsConfig.apiKey}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({
-          model: 'tts-1',
-          voice: 'nova',
-          input: spokenText,
-          response_format: 'mp3'
-        })
-      });
-    } else {
-      if (!this.ttsConfig.url || !this.ttsConfig.token) {
-        throw new Error('Brak połączenia z serwerem. Przełączono na głos telefonu.');
-      }
-      res = await fetch(`${this.ttsConfig.url}/tts`, {
-        method: 'POST',
-        headers: {
-          'Authorization': `Bearer ${this.ttsConfig.token}`,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify({ text: spokenText })
-      });
+    if (!this.ttsConfig.url || !this.ttsConfig.token) {
+      throw new Error('Audio z serwera wymaga połączenia z serwerem AudioZadania.');
     }
+
+    const res = await fetch(`${this.ttsConfig.url}/tts`, {
+      method: 'POST',
+      headers: {
+        'Authorization': `Bearer ${this.ttsConfig.token}`,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify({ text: spokenText })
+    });
 
     if (!res.ok) {
       const errData = await res.json().catch(() => null);
